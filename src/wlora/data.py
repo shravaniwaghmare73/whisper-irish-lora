@@ -1,17 +1,21 @@
-"""Data: Irish English speech for training and testing, other British Isles accents for a forgetting check.
+"""Data: Irish English speech for training and testing, other British Isles accents for
+replay during training and for a forgetting check.
 
 Source: the OpenSLR British Isles English dialects corpus as published on Hugging Face
 (`ylacombe/english_dialects`, CC BY-SA 4.0). Every subset has a single split, so the
 splits are made here, and made carefully:
 
-  * speaker-disjoint: test speakers never appear in training, so the score measures the
-    accent, not memorised voices;
-  * text-disjoint: speakers in this corpus read from a shared prompt list, so any training
-    utterance whose (normalised) sentence also occurs in the test set is dropped. Otherwise
-    the model could score well by memorising sentences.
+  * speaker-disjoint: the Irish subset has only three speakers, so evaluation is
+    leave-one-speaker-out: three folds, each trained on two speakers and tested on the third.
+    Every Irish clip is scored once, by a model that never heard that voice;
+  * text-disjoint: speakers read from a shared prompt list, so a training clip whose
+    (normalised) sentence also occurs in the fold's test set is dropped, and the dev set is
+    carved out of the training speakers by sentence, so dev sentences never occur in training;
+  * replay and forgetting-check accents are different subsets (southern English for replay;
+    Scottish, Welsh, Northern and Midlands for the check), so the check never sees a speaker
+    the model was trained on.
 
-The split is chosen greedily over speakers to land close to the requested test share and is
-fully determined by the seed, so base and fine-tuned models are scored on exactly the same clips.
+Everything is fully determined by the seed, so every model is scored on exactly the same clips.
 """
 
 from __future__ import annotations
@@ -20,12 +24,13 @@ import json
 import random
 import re
 from collections import defaultdict
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DATASET = "ylacombe/english_dialects"
 TARGET = "irish_male"
 OTHER_ACCENTS = ("scottish_female", "welsh_female", "northern_female", "midlands_male")
+REPLAY_ACCENTS = ("southern_female", "southern_male")
 
 
 def norm_text(t: str) -> str:
@@ -86,6 +91,45 @@ def speaker_text_split(speakers: list[int], texts: list[str], test_share: float 
     return Split(kept, dev, test, test_spk, dev_spk, len(train) - len(kept), notes)
 
 
+def loso_folds(speakers: list[int], texts: list[str], dev_share: float = 0.15, seed: int = 13) -> list[dict]:
+    """Leave-one-speaker-out folds: test on one speaker, train on the rest minus any clip whose
+    sentence the test speaker also reads, with a sentence-disjoint dev slice of the training pool."""
+    by_spk: dict[int, list[int]] = defaultdict(list)
+    for i, s in enumerate(speakers):
+        by_spk[s].append(i)
+    if len(by_spk) < 2:
+        sp = speaker_text_split(speakers, texts, test_share=0.25, dev_share=dev_share, seed=seed)
+        return [{"test_speaker": None, "train": sp.train, "dev": sp.dev, "test": sp.test,
+                 "dropped_shared_text": sp.dropped_shared_text, "notes": sp.notes}]  # fmt: skip
+    folds = []
+    for k, s in enumerate(sorted(by_spk)):
+        rng = random.Random(seed + k)
+        test = sorted(by_spk[s])
+        test_text = {norm_text(texts[i]) for i in test}
+        pool = sorted(i for t, ix in by_spk.items() if t != s for i in ix)
+        kept = [i for i in pool if norm_text(texts[i]) not in test_text]
+        sentences = sorted({norm_text(texts[i]) for i in kept})
+        rng.shuffle(sentences)
+        dev_s, n_dev = set(), 0
+        count = {x: 0 for x in sentences}
+        for i in kept:
+            count[norm_text(texts[i])] += 1
+        for x in sentences:
+            if n_dev >= dev_share * len(kept):
+                break
+            dev_s.add(x)
+            n_dev += count[x]
+        folds.append({
+            "test_speaker": s,
+            "train": [i for i in kept if norm_text(texts[i]) not in dev_s],
+            "dev": [i for i in kept if norm_text(texts[i]) in dev_s],
+            "test": test,
+            "dropped_shared_text": len(pool) - len(kept),
+            "notes": [],
+        })  # fmt: skip
+    return folds
+
+
 def load_subset(name: str):
     """A Hugging Face subset with audio left undecoded. Decoding happens in `decode`, so the
     code does not depend on which audio backend the installed `datasets` version expects."""
@@ -113,24 +157,31 @@ def decode(audio: dict, target_sr: int = 16000):
     return x
 
 
-def prepare(out: Path, test_share: float = 0.25, dev_share: float = 0.1, others_per_accent: int = 100, seed: int = 13) -> dict:
+def prepare(out: Path, dev_share: float = 0.15, others_per_accent: int = 100, replay_per_accent: int = 150, seed: int = 13) -> dict:
     ds = load_subset(TARGET)
-    split = speaker_text_split(list(ds["speaker_id"]), list(ds["text"]), test_share, dev_share, seed)
+    speakers, texts = [int(x) for x in ds["speaker_id"]], list(ds["text"])
+    folds = loso_folds(speakers, texts, dev_share, seed)
     rng = random.Random(seed)
-    others = {}
-    for name in OTHER_ACCENTS:
+    sample = {}
+    for name, k in [(n, others_per_accent) for n in OTHER_ACCENTS] + [(n, replay_per_accent) for n in REPLAY_ACCENTS]:
         n = len(load_subset(name))
-        others[name] = sorted(rng.sample(range(n), min(others_per_accent, n)))
-    seconds = sum(len(decode(ds[i]["audio"])) for i in split.train) / 16000
+        sample[name] = sorted(rng.sample(range(n), min(k, n)))
+    seconds = {i: len(decode(ds[i]["audio"])) / 16000 for f in folds for i in f["train"]}
     manifest = {
         "dataset": DATASET,
         "target": TARGET,
         "seed": seed,
-        "split": asdict(split),
-        "others": others,
-        "counts": {"train": len(split.train), "dev": len(split.dev), "test": len(split.test), "speakers": len(set(ds["speaker_id"]))},
-        "train_hours": round(seconds / 3600, 3),
+        "speakers": {str(s): speakers.count(s) for s in sorted(set(speakers))},
+        "folds": folds,
+        "others": {n: sample[n] for n in OTHER_ACCENTS},
+        "replay": {n: sample[n] for n in REPLAY_ACCENTS},
+        "train_hours_per_fold": [round(sum(seconds[i] for i in f["train"]) / 3600, 3) for f in folds],
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(manifest, indent=1))
     return manifest
+
+
+def irish_eval_order(m: dict) -> list[int]:
+    """Every fold's test clips, fold by fold: the order all Irish results are reported in."""
+    return [i for f in m["folds"] for i in f["test"]]

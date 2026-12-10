@@ -9,8 +9,11 @@ versions (Colab's changes often), and every choice is visible:
     time/frequency masking from Whisper's own config;
   * AdamW, linear warm-up then linear decay, gradient accumulation, fp16 autocast with
     loss scaling on CUDA, gradient clipping;
-  * after each epoch the dev WER decides: keep the best adapter, stop after `patience`
-    epochs without improvement.
+  * replay (optional): every epoch mixes in a fresh random draw of clips from other accents,
+    `replay_ratio` times the number of target clips, so the adapter is not pushed towards
+    one accent at the expense of the rest;
+  * the dev WER of the untouched model is measured first, then after each epoch: the best
+    adapter is kept, and training stops after `patience` epochs without improvement.
 """
 
 from __future__ import annotations
@@ -58,6 +61,9 @@ def train(
     patience: int = 2,
     speed_p: float = 0.5,
     seed: int = 13,
+    replay_audio: list[np.ndarray] | None = None,
+    replay_text: list[str] | None = None,
+    replay_ratio: float = 0.0,
     generate_kwargs: dict | None = None,
     log=print,
 ) -> dict:
@@ -81,23 +87,34 @@ def train(
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.01)
     scaler = torch.amp.GradScaler("cuda") if use_amp else None
-    steps_per_epoch = math.ceil(len(train_audio) / (batch_size * grad_accum))
+    n_replay = min(int(replay_ratio * len(train_audio)), len(replay_audio or []))
+    steps_per_epoch = math.ceil((len(train_audio) + n_replay) / (batch_size * grad_accum))
     total_steps = steps_per_epoch * epochs
     warmup = int(warmup_frac * total_steps)
     norm = normaliser(processor)
 
+    def dev_wer_now() -> float:
+        hyps = transcribe(model, processor, dev_audio, batch_size=16, generate_kwargs=generate_kwargs)
+        return corpus_wer([norm(t) for t in dev_text], [norm(h) for h in hyps])["wer"]
+
     history = {"train_loss": [], "dev_wer": [], "lr": []}
     best, bad_epochs, step = math.inf, 0, 0
     t0 = time.time()
+    dev_before = dev_wer_now()
+    log(f"dev WER before training {dev_before:.2%}")
     for epoch in range(1, epochs + 1):
         model.train()
-        order = list(range(len(train_audio)))
+        pool_audio, pool_text = list(train_audio), list(train_text)
+        for i in random.sample(range(len(replay_audio or [])), n_replay):
+            pool_audio.append(replay_audio[i])
+            pool_text.append(replay_text[i])
+        order = list(range(len(pool_audio)))
         random.shuffle(order)
         running, micro = 0.0, 0
         for b in range(0, len(order), batch_size):
             idx = order[b : b + batch_size]
-            audio = [speed_perturb(train_audio[i], random.choice((0.9, 1.1))) if random.random() < speed_p else train_audio[i] for i in idx]
-            batch = make_batch(audio, processor.feature_extractor, tok, [train_text[i] for i in idx], start_id)
+            audio = [speed_perturb(pool_audio[i], random.choice((0.9, 1.1))) if random.random() < speed_p else pool_audio[i] for i in idx]
+            batch = make_batch(audio, processor.feature_extractor, tok, [pool_text[i] for i in idx], start_id)
             feats, labels = batch.input_features.to(dev_name), batch.labels.to(dev_name)
             with torch.autocast(dev_name, dtype=torch.float16, enabled=use_amp):
                 loss = model(input_features=feats, labels=labels).loss / grad_accum
@@ -118,8 +135,7 @@ def train(
                 opt.zero_grad(set_to_none=True)
                 step += 1
         epoch_loss = running / max(micro, 1)
-        hyps = transcribe(model, processor, dev_audio, batch_size=16, generate_kwargs=generate_kwargs)
-        dev_wer = corpus_wer([norm(t) for t in dev_text], [norm(h) for h in hyps])["wer"]
+        dev_wer = dev_wer_now()
         history["train_loss"].append(round(epoch_loss, 4))
         history["dev_wer"].append(dev_wer)
         history["lr"].append(opt.param_groups[0]["lr"])
@@ -143,6 +159,9 @@ def train(
         "lr": lr,
         "batch": batch_size * grad_accum,
         "train_utterances": len(train_audio),
+        "replay_per_epoch": n_replay,
+        "dev_wer_before": dev_before,
+        "beats_base_on_dev": best < dev_before,
         "history": history,
     }
     out_dir.mkdir(parents=True, exist_ok=True)

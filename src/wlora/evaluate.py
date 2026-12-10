@@ -34,6 +34,20 @@ def score(name: str, refs: list[str], hyps: list[str], speakers: list[int] | Non
     return m
 
 
+def average_over_folds(name: str, refs: list[str], fold_hyps: list[list[str]], norm) -> dict:
+    """Score one subset that every fold model transcribed: WER is the mean over the fold models,
+    and the per-clip errors are averaged too, so the paired bootstrap still runs over the real clips."""
+    k = len(fold_hyps)
+    m = score(name, refs * k, [h for hyps in fold_hyps for h in hyps], None, norm)
+    n = len(refs)
+    per = m["_per_utt"]
+    m["_per_utt"] = [(sum(per[f * n + i][0] for f in range(k)) / k, per[i][1]) for i in range(n)]
+    m["utterances"], m["words"] = n, sum(w for _, w in m["_per_utt"])
+    m["per_fold_wer"] = [corpus_wer([norm(x) for x in refs], [norm(x) for x in hyps])["wer"] for hyps in fold_hyps]
+    m["examples"] = m["examples"][:15]
+    return m
+
+
 def compare(a: dict, b: dict) -> dict:
     """Paired bootstrap of b against a on every subset both runs scored."""
     out = {}

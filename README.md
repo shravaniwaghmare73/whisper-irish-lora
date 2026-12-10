@@ -1,31 +1,51 @@
 # whisper-irish-lora
 
-Fine-tuning OpenAI's Whisper (small, 244M parameters) for **Irish-accented English** with LoRA, on a free Colab T4, and measuring the effect properly:
-- on speakers the model never heard in training;
-- with confidence intervals;
-- with a check that the other accents did not get worse.
+Fine-tuning OpenAI's Whisper (small, 244M parameters) for **Irish-accented English** with LoRA on a free Colab T4. The evaluation is built to give an honest answer to two questions:
+- Does the adapter help on Irish speakers it has never heard?
+- What does it cost on other accents?
 
 ## Data
 
-The [British Isles English dialects corpus](https://huggingface.co/datasets/ylacombe/english_dialects) from OpenSLR, CC BY-SA 4.0: read sentences recorded at 48 kHz. The Irish subset (`irish_male`) has 450 clips and is the target. Four other subsets are the forgetting check: Scottish female, Welsh female, Northern English female and Midlands male, 100 random clips each.
+The [British Isles English dialects corpus](https://huggingface.co/datasets/ylacombe/english_dialects) from OpenSLR, CC BY-SA 4.0: read sentences recorded at 48 kHz. The corpus is used three ways:
 
-The corpus ships as one undivided set per accent, and a naive random split would leak in two ways. The split here closes both:
-- **Speaker-disjoint.** Test speakers never appear in training, so the score measures the accent rather than memorised voices.
-- **Text-disjoint.** Speakers read from a shared prompt list, so any training clip whose sentence also occurs in the dev or test set is removed. Otherwise the model could simply memorise sentences.
+| Role | Subsets | Clips |
+|---|---|---|
+| Target | `irish_male`: 3 speakers | all 450 |
+| Replay during training | `southern_female`, `southern_male` | 150 each |
+| Forgetting check | `scottish_female`, `welsh_female`, `northern_female`, `midlands_male` | 100 each |
+
+The Irish subset has only three speakers, so a fixed train/test split would leave one speaker to train on and one to test on. Evaluation is therefore **leave-one-speaker-out**: three folds, each trained on two speakers and tested on the third. Every Irish clip is scored exactly once, by a model that never heard that voice.
+
+The speakers read from a shared prompt list, and the splits close the leaks that creates:
+- A training clip is dropped if the held-out speaker reads the same sentence.
+- The dev set (15%) is carved out of the training speakers by sentence, so dev sentences never occur in training either.
+- Replay and forgetting-check accents are different subsets, so the check never sees a speaker the model trained on.
 
 ## Method
 
-| | |
-|---|---|
-| Base model | `openai/whisper-small` |
-| Adapter | LoRA r = 32, α = 64, dropout 0.05 on `q/k/v/out_proj` and `fc1/fc2` of encoder and decoder; base weights frozen |
-| Augmentation | speed perturbation 0.9× / 1.1× (p = 0.5), SpecAugment time and frequency masking (p = 0.05) |
-| Optimiser | AdamW, lr 1e-3, 10% linear warm-up then linear decay, batch 16 (8 × 2 accumulation), gradient clipping 1.0, fp16 |
-| Selection | dev WER after every epoch; the best adapter is kept, with early stopping (patience 2) |
+Three LoRA recipes are trained on every fold:
+
+| | lr | LoRA rank | Replay |
+|---|---|---|---|
+| `naive` | 1e-3 | 32 | none |
+| `gentle` | 3e-4 | 16 | none |
+| `replay` | 3e-4 | 16 | each epoch adds a fresh draw of southern English clips, as many as the Irish ones |
+
+All three share the following:
+- Adapters on `q/k/v/out_proj` and `fc1/fc2` of encoder and decoder, with the base weights frozen.
+- Speed perturbation (0.9× / 1.1×) and SpecAugment.
+- AdamW with 10% warm-up then linear decay, effective batch 16, fp16, gradient clipping.
+- Up to 6 epochs with early stopping on dev WER.
+
+The dev WER of the untouched model is measured first. If no epoch beats it, that fold keeps the base model rather than shipping an adapter that made things worse.
 
 The training loop is plain PyTorch rather than the Hugging Face `Trainer`, so it behaves the same on whichever `transformers` version Colab installs. Audio is decoded with soundfile and resampled with a polyphase filter, for the same reason with `datasets`.
 
-**Scoring.** References and hypotheses go through Whisper's English text normaliser. WER is corpus-level (total edits / total reference words), split into substitutions, deletions and insertions, with the most frequent word substitutions listed. The before/after difference comes from a **paired bootstrap** over utterances, 2,000 resamples, with a 95% interval and the share of resamples in which the fine-tuned model is not better.
+**Scoring.**
+- References and hypotheses go through Whisper's English text normaliser.
+- WER is corpus-level (total edits / total reference words), split into substitutions, deletions and insertions, with the most frequent word substitutions listed.
+- For the other accents, every fold model transcribes the same clips and the errors are averaged per clip.
+- Every change against the base model is a **paired bootstrap** over clips (2,000 resamples), with a 95% interval and the share of resamples in which the fine-tuned model is not better.
 
 ## Results
 
@@ -33,27 +53,32 @@ The training loop is plain PyTorch rather than the Hugging Face `Trainer`, so it
 
 ## Run it
 
-On Colab, open `notebooks/train_colab.ipynb`, choose a **T4 GPU** runtime, upload the project zip and run the cells. Or, on any machine with a GPU:
+Open `notebooks/train_colab.ipynb` in Colab, choose a **T4 GPU** runtime and run all cells (about 45–60 minutes). Or, on any machine with a GPU:
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q                       # offline: a tiny random Whisper trains, saves and transcribes
-wlora prepare                             # splits -> results/manifest.json
+python -m pytest -q          # offline: the whole pipeline end to end on a fake corpus with a tiny random Whisper
+wlora prepare                # folds, replay and check clips -> results/manifest.json
 wlora eval --tag base
-wlora train                               # adapter -> runs/lora/adapter
-wlora eval --tag lora --adapter runs/lora/adapter
-wlora compare results/base.json results/lora.json
+for r in naive gentle replay; do
+  wlora train --recipe $r    # one adapter per fold -> runs/$r/fold0..2
+  wlora eval --tag $r --runs runs/$r
+done
+wlora compare results/base.json results/naive.json results/gentle.json results/replay.json
 ```
+
+Training and evaluation skip whatever is already on disk, so an interrupted run picks up where it stopped.
 
 ## Layout
 
 ```
 src/wlora/
-  data.py       corpus loading, version-independent decoding and resampling, speaker- and text-disjoint split
+  data.py       corpus loading, version-independent decoding and resampling, leave-one-speaker-out folds
   model.py      loading (with an adapter merged for inference), LoRA wrapping, batching, length-sorted transcription
-  train.py      PyTorch training loop: augmentation, AMP, accumulation, schedule, early stopping on dev WER
+  train.py      PyTorch training loop: replay, augmentation, AMP, accumulation, schedule, early stopping on dev WER
+  cli.py        prepare / train / eval / compare, with resume
   metrics.py    word alignment, corpus WER and S/D/I, CER, top substitutions, paired bootstrap
-  evaluate.py   scoring per subset and per speaker; comparison of two runs
+  evaluate.py   scoring per subset and per speaker, averaging over fold models, comparisons
 notebooks/train_colab.ipynb
 ```
 
