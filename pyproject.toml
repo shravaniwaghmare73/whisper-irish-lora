@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "whisper-irish-lora"
+version = "0.1.0"
+description = "LoRA fine-tuning of Whisper for Irish-accented English, with speaker-disjoint evaluation, paired bootstrap and a cross-accent forgetting check"
+requires-python = ">=3.10"
+dependencies = [
+  "torch>=2.1",
+  "transformers>=4.40",
+  "peft>=0.10",
+  "datasets>=2.19",
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "soundfile>=0.12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "jiwer>=3.0"]
+
+[project.scripts]
+wlora = "wlora.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501", "B905", "SIM108"]
