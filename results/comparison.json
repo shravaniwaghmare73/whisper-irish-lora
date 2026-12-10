@@ -1,0 +1,173 @@
+{
+ "naive": {
+  "irish_male": {
+   "wer_a": 0.1192,
+   "wer_b": 0.1212,
+   "delta": 0.002,
+   "ci95": [
+    -0.0094,
+    0.0131
+   ],
+   "p_not_better": 0.653,
+   "relative": 0.0166
+  },
+  "scottish_female": {
+   "wer_a": 0.0541,
+   "wer_b": 0.0699,
+   "delta": 0.0158,
+   "ci95": [
+    0.004,
+    0.0281
+   ],
+   "p_not_better": 0.9955,
+   "relative": 0.2911
+  },
+  "welsh_female": {
+   "wer_a": 0.0512,
+   "wer_b": 0.0573,
+   "delta": 0.0061,
+   "ci95": [
+    -0.0058,
+    0.0176
+   ],
+   "p_not_better": 0.8545,
+   "relative": 0.12
+  },
+  "northern_female": {
+   "wer_a": 0.0536,
+   "wer_b": 0.0761,
+   "delta": 0.0224,
+   "ci95": [
+    0.009,
+    0.0353
+   ],
+   "p_not_better": 0.9995,
+   "relative": 0.4178
+  },
+  "midlands_male": {
+   "wer_a": 0.0532,
+   "wer_b": 0.0737,
+   "delta": 0.0206,
+   "ci95": [
+    0.0093,
+    0.0322
+   ],
+   "p_not_better": 1.0,
+   "relative": 0.3867
+  }
+ },
+ "gentle": {
+  "irish_male": {
+   "wer_a": 0.1192,
+   "wer_b": 0.1053,
+   "delta": -0.0139,
+   "ci95": [
+    -0.0239,
+    -0.0046
+   ],
+   "p_not_better": 0.002,
+   "relative": -0.1163
+  },
+  "scottish_female": {
+   "wer_a": 0.0541,
+   "wer_b": 0.0567,
+   "delta": 0.0025,
+   "ci95": [
+    -0.0077,
+    0.0127
+   ],
+   "p_not_better": 0.6885,
+   "relative": 0.0469
+  },
+  "welsh_female": {
+   "wer_a": 0.0512,
+   "wer_b": 0.0528,
+   "delta": 0.0016,
+   "ci95": [
+    -0.0066,
+    0.0098
+   ],
+   "p_not_better": 0.67,
+   "relative": 0.0311
+  },
+  "northern_female": {
+   "wer_a": 0.0536,
+   "wer_b": 0.061,
+   "delta": 0.0074,
+   "ci95": [
+    -0.0033,
+    0.0175
+   ],
+   "p_not_better": 0.9075,
+   "relative": 0.1378
+  },
+  "midlands_male": {
+   "wer_a": 0.0532,
+   "wer_b": 0.055,
+   "delta": 0.0019,
+   "ci95": [
+    -0.0069,
+    0.0111
+   ],
+   "p_not_better": 0.657,
+   "relative": 0.0356
+  }
+ },
+ "replay": {
+  "irish_male": {
+   "wer_a": 0.1192,
+   "wer_b": 0.0985,
+   "delta": -0.0206,
+   "ci95": [
+    -0.0307,
+    -0.0105
+   ],
+   "p_not_better": 0.0,
+   "relative": -0.1731
+  },
+  "scottish_female": {
+   "wer_a": 0.0541,
+   "wer_b": 0.0518,
+   "delta": -0.0023,
+   "ci95": [
+    -0.013,
+    0.0084
+   ],
+   "p_not_better": 0.3515,
+   "relative": -0.0423
+  },
+  "welsh_female": {
+   "wer_a": 0.0512,
+   "wer_b": 0.0419,
+   "delta": -0.0093,
+   "ci95": [
+    -0.0208,
+    0.0014
+   ],
+   "p_not_better": 0.0475,
+   "relative": -0.1822
+  },
+  "northern_female": {
+   "wer_a": 0.0536,
+   "wer_b": 0.0491,
+   "delta": -0.0045,
+   "ci95": [
+    -0.0163,
+    0.0062
+   ],
+   "p_not_better": 0.223,
+   "relative": -0.0844
+  },
+  "midlands_male": {
+   "wer_a": 0.0532,
+   "wer_b": 0.043,
+   "delta": -0.0102,
+   "ci95": [
+    -0.0208,
+    0.0002
+   ],
+   "p_not_better": 0.0315,
+   "relative": -0.1911
+  }
+ }
+}

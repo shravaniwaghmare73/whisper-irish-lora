@@ -1,0 +1,38 @@
+{
+ "epochs_run": 5,
+ "best_dev_wer": 0.0641,
+ "train_minutes": 5.9,
+ "trainable_params": 6488064,
+ "total_params": 248222976,
+ "lora_r": 16,
+ "lr": 0.0003,
+ "batch": 16,
+ "train_utterances": 176,
+ "replay_per_epoch": 176,
+ "dev_wer_before": 0.0769,
+ "beats_base_on_dev": true,
+ "history": {
+  "train_loss": [
+   0.5847,
+   0.1865,
+   0.1204,
+   0.0948,
+   0.069
+  ],
+  "dev_wer": [
+   0.0667,
+   0.0692,
+   0.0641,
+   0.0667,
+   0.0718
+  ],
+  "lr": [
+   0.0002798319327731092,
+   0.00022436974789915966,
+   0.00016890756302521007,
+   0.00011344537815126049,
+   5.798319327731092e-05
+  ]
+ },
+ "recipe": "replay"
+}

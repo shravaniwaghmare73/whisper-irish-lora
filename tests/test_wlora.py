@@ -201,3 +201,10 @@ def test_cli_end_to_end(tiny, monkeypatch, tmp_path):
     assert len(rep["subsets"]["welsh_female"]["per_fold_wer"]) == 3
     c = json.loads((tmp_path / "results/comparison.json").read_text())
     assert set(c["replay"]) == set(base["subsets"])
+
+
+def test_report_chart_from_committed_results(tmp_path):
+    from wlora.report import plot
+
+    plot(Path(__file__).parent.parent / "results", tmp_path / "r.png")
+    assert (tmp_path / "r.png").stat().st_size > 10_000

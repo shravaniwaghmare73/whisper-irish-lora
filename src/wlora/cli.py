@@ -5,6 +5,7 @@ wlora eval --tag base                  base model on every Irish clip + 4 other 
 wlora train --recipe replay            one LoRA adapter per fold (runs/replay/fold0..2)
 wlora eval --tag replay --runs runs/replay
 wlora compare results/base.json results/naive.json results/replay.json
+wlora report                           chart of the changes and per-speaker WER -> docs/results.png
 
 Recipes: naive (lr 1e-3, r 32), gentle (lr 3e-4, r 16), replay (gentle + other-accent replay).
 Training and evaluation skip work that is already on disk, so an interrupted run can be resumed.
@@ -214,6 +215,13 @@ def cmd_compare(a):
     print(f"\nwrote {a.out}")
 
 
+def cmd_report(a):
+    from .report import plot
+
+    plot(Path("results"), Path(a.out))
+    print(f"wrote {a.out}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="wlora", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--manifest", default="results/manifest.json")
@@ -247,6 +255,9 @@ def main(argv=None):
     c.add_argument("results", nargs="+", help="result files; the first is the reference")
     c.add_argument("--out", default="results/comparison.json")
     c.set_defaults(fn=cmd_compare)
+    r = sub.add_parser("report")
+    r.add_argument("--out", default="docs/results.png")
+    r.set_defaults(fn=cmd_report)
     a = p.parse_args(argv)
     a.fn(a)
 
